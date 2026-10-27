@@ -1,0 +1,24 @@
+# Private, never commit. Symlink to ~/.claude/reference/timebridge/
+PROJECT-NOTES.md
+
+# A real contacts file (names + locations) must never live in the repo.
+# The tool will read it from ~/.config/, but ignore stray copies here too.
+contacts.toml
+contacts.*.toml
+config.toml
+
+# macOS / Python / editor junk
+.DS_Store
+__pycache__/
+*.pyc
+.venv/
+venv/
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.env
+.env.*
+*.log
+.vscode/
+.idea/
