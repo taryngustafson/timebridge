@@ -9,6 +9,10 @@ that ships is invented** (Alice, Bob). Cities are well-known public places.
 | GitHub repository | `timebridge` |
 | CLI command | `timebridge` |
 | Python package | `timebridge` |
+| Language | Python 3.12+ |
+| CLI library | Typer (help, and optional tab completion for zsh, bash, fish, PowerShell) |
+| License | MIT |
+| Install | `pipx` from GitHub first; PyPI once 0.1.0 is tested (package layout is already PyPI-ready) |
 
 ## Goals
 
@@ -35,8 +39,18 @@ people in other zones. It should:
 - **Consistency.** The same concept uses the same argument or flag name in every command
   (`--from`, `--to`, `--date`, `--hours`). Conventional flags (`--help`, `--version`).
   Sensible defaults: anything left out means "my zone" and "now".
+  `-h` is reserved as the short form of `--help` on every command, so no option may
+  use it (e.g. a future `--hours` can't be `-h`).
 - **One resolver.** Every command turns user input into a zone through the same code
   path (below), so a new kind of location is added once and works everywhere.
+- **Core logic is separate from the CLI.** `resolver`, `clock` and future core modules
+  return plain data and raise typed errors; `cli.py` only parses arguments and prints.
+  Future features (and other front ends) reuse the core.
+- **No invented names.** Friendly names and abbreviations come only from reliable
+  sources (the tz database, or a curated table with documented meanings). Where none
+  exists, show the UTC offset.
+- **Helpful errors.** Every expected failure is one plain line on stderr, no traceback,
+  with a suggestion where possible.
 
 ## Command namespace
 
@@ -67,6 +81,17 @@ each added in its own release:
 | City (built-in table) | `Tokyo`, `Denver` | 0.3.0 |
 | Saved place | `Springfield` | 0.6.0 |
 | Contact | `Alice` | 0.6.0 |
+
+**IANA identifiers** match case-insensitively and are always printed in canonical
+spelling (macOS accepts `asia/tokyo` only because its file system ignores case; Linux
+doesn't, so the tool matches names itself). The database's legacy single-word names
+(`EST`, `CET`, `Japan`, `GB`, `PST8PDT`, ...) are **not** accepted as IANA input, because
+several collide with abbreviations; the curated table decides what those mean. `UTC` is
+the one single-word name accepted.
+
+**Suggestions are never resolutions.** Unknown input gets "Did you mean ...?" (e.g.
+`Tokyo` → `Asia/Tokyo`), but the command still fails until the user types a supported
+input.
 
 **Ambiguity is an error with help, never a guess.** If an input matches more than one
 zone (e.g. `CST` = US Central Standard *or* China Standard; `IST` = India, Israel or
@@ -101,12 +126,31 @@ city), the same rule applies.
 12-hour and 24-hour formats, plus `noon` (12:00) and `midnight` (00:00 at the **start**
 of the given day; printed as "midnight (start of Tue)"). `12am` = midnight, `12pm` = noon.
 
-### F6 `zone` output
+### `now` vs `zone`
 
-The abbreviation in effect now, its full name, its UTC offset, the DST-aware regional
-label (`PT`), and the next change: e.g. `PDT (Pacific Daylight Time), UTC−7. Switches to
-PST on Nov 1.` Many zones have no official letter abbreviation (the zone database writes
-Dubai as `+04`); show the offset rather than inventing letters.
+- `now` is about the clock: current time (12- and 24-hour), date, abbreviation, UTC
+  offset. `timebridge now` with no argument uses this computer's zone.
+- `zone` is about the zone: IANA identifier, friendly regional name where a reliable one
+  exists (`Pacific`), regional label (`PT`), current abbreviation, UTC offset, and
+  whether daylight saving is in effect. The **next DST transition** is wanted but is
+  deferred if it adds substantial complexity to 0.1.0.
+- Many zones have no letter abbreviation (the database writes Dubai as `+04`); show the
+  offset instead of inventing letters.
+
+Current `now` output (stage 1):
+
+```
+$ timebridge now Asia/Tokyo
+Asia/Tokyo
+  Time  12:50 AM (00:50)
+  Date  Wednesday, October 28, 2026
+  Zone  JST, UTC+09:00
+```
+
+### Exit codes
+
+`0` success; `1` a problem on this computer (e.g. its time zone can't be detected);
+`2` input that couldn't be understood (same code the CLI library uses for usage errors).
 
 ### F4 overlap
 
@@ -153,7 +197,7 @@ user's config directory. Tests, docs and examples use fictional people.
 
 | Version | Goal |
 |---|---|
-| **0.1.0** | `now` and `zone` for IANA names, regional labels and specific abbreviations; installable with tab completion on macOS, Windows, Linux |
+| **0.1.0** | `now` and `zone` for IANA names, regional labels and a curated set of abbreviations; installable from GitHub with optional tab completion on macOS, Windows, Linux |
 | 0.2.0 | `convert`, with 12/24-hour, `noon`, `midnight` input |
 | 0.3.0 | Built-in major-city table in the resolver |
 | 0.4.0 | `overlap`, date-aware |
@@ -161,20 +205,32 @@ user's config directory. Tests, docs and examples use fictional people.
 | 0.6.0 | `contact` and `place` |
 | later | Reverse lookup (F3), 24-hour by region (F8), GeoNames city data, online lookup, aliases, `--json`, overlap for 3+ people |
 
-### 0.1.0 acceptance criteria (draft)
+### 0.1.0 build stages
 
-1. `timebridge now <zone>` prints the current time, date, abbreviation and UTC offset.
-   `timebridge now` with no argument uses the computer's zone.
-2. `timebridge zone <zone>` prints the zone's IANA name, current abbreviation and full
-   name, UTC offset, regional label, and the next DST change (or "no DST").
-3. The resolver accepts IANA identifiers, regional labels and specific abbreviations
-   from a documented table; ambiguous abbreviations produce an explanation plus choices
-   and a non-zero exit code; out-of-season abbreviations get the note above.
-4. `--help` and `--version` work; unknown input gives a clear message, not a traceback.
-5. Tab completion works in zsh and bash on macOS/Linux and in PowerShell on Windows, and
-   the README says how to turn it on.
-6. Automated tests, including DST-boundary dates, pass on macOS, Windows and Linux in CI.
-7. README install steps work from a clean machine (first-run test by the maintainer on
-   macOS; CI covers the others).
+Each stage is implemented, tested, reviewed, fixed and committed before the next.
+
+| Stage | Scope | Status |
+|---|---|---|
+| 1 | Package skeleton (`pyproject.toml`, MIT license, `src/` layout), core/CLI split, resolver for IANA identifiers + this computer's zone, `now`, `--help`, `--version`, tests | done |
+| 2 | Curated label/abbreviation table: US regions (`ET`, `CT`, `MT`, `PT`, `AKT`, `HT`, `Eastern`, ...), `UTC`/`GMT`, and `BST`, `CET`/`CEST`, `JST`, `AEST`/`AEDT`; ambiguity errors (`CST`, `IST`); out-of-season warnings; `now` accepts all of it | |
+| 3 | `zone` command (next DST transition only if it stays simple) | |
+| 4 | GitHub Actions on macOS/Windows/Linux (install + CLI run + tests), tab-completion instructions, README install steps, first-run test, public-safety audit, release | |
+
+### 0.1.0 acceptance criteria
+
+1. `timebridge now [ZONE]` prints the current time (12- and 24-hour), date, abbreviation
+   (if one exists) and UTC offset; no argument = this computer's zone.
+2. `timebridge zone ZONE` prints the IANA identifier, friendly regional name where one
+   reliably exists, regional label, current abbreviation, UTC offset and DST status.
+3. The resolver accepts IANA identifiers (any case) and the curated labels and
+   abbreviations, documented in a table. Ambiguous abbreviations (`CST`, `IST`) explain
+   the meanings and list supported inputs, exit code 2. A specific abbreviation used out
+   of season is answered literally, with a warning and the DST-aware alternative.
+4. `--help` and `--version` work. Every expected error is one line on stderr, no
+   traceback.
+5. Tab completion is optional and documented (`--install-completion`).
+6. CI on macOS, Windows and Linux installs the package, runs the `timebridge` command,
+   and passes the tests, on Python 3.12 and the newest release.
+7. README install steps (pipx from GitHub) pass the maintainer's first-run test on macOS.
 8. Public-safety audit passes: no real people, IDs or personal details in tracked files.
 9. Tagged `v0.1.0` and published as a GitHub release.

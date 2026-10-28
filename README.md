@@ -3,7 +3,7 @@
 A small command-line tool for people who work with others across time zones: convert
 times, look up what time it is somewhere, and find the hours when two workdays overlap.
 
-**Status: planning.** Nothing is installable yet. See [DESIGN.md](DESIGN.md) for the
+**Status: in development (0.1.0).** Not released yet. See [DESIGN.md](DESIGN.md) for the
 planned features, the open interface questions, and the build stages.
 
 ## Planned features
