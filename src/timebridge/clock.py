@@ -2,10 +2,27 @@
 
 from __future__ import annotations
 
+import zoneinfo
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 from timebridge.resolver import ResolvedZone
+
+
+@dataclass(frozen=True)
+class SeasonNote:
+    """A fixed abbreviation was asked for while its region uses a different one.
+
+    E.g. EST in July: New York is on EDT, UTC-04:00. The answer still uses the
+    abbreviation exactly as typed; this is what the warning tells the user. It names
+    the representative place, not the whole region, since some places keep EST all
+    year.
+    """
+
+    region_name: str
+    abbreviation_in_effect: str | None
+    offset_in_effect: timedelta
+    alternative: str
 
 
 @dataclass(frozen=True)
@@ -16,6 +33,7 @@ class ZoneTime:
     moment: datetime  # timezone-aware, in `zone`
     abbreviation: str | None  # None when the zone database has no letter abbreviation
     utc_offset: timedelta
+    season: SeasonNote | None = None
 
 
 def time_in(zone: ResolvedZone, at: datetime | None = None) -> ZoneTime:
@@ -30,6 +48,22 @@ def time_in(zone: ResolvedZone, at: datetime | None = None) -> ZoneTime:
         moment=moment,
         abbreviation=_letter_abbreviation(moment.tzname()),
         utc_offset=moment.utcoffset() or timedelta(0),
+        season=_season_note(zone, at),
+    )
+
+
+def _season_note(zone: ResolvedZone, at: datetime) -> SeasonNote | None:
+    fixed = zone.fixed
+    if fixed is None or fixed.region is None or fixed.alternative is None:
+        return None
+    there = at.astimezone(zoneinfo.ZoneInfo(fixed.region))
+    if there.tzname() == fixed.abbreviation:
+        return None
+    return SeasonNote(
+        region_name=fixed.region_name or fixed.region,
+        abbreviation_in_effect=_letter_abbreviation(there.tzname()),
+        offset_in_effect=there.utcoffset() or timedelta(0),
+        alternative=fixed.alternative,
     )
 
 

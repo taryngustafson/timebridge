@@ -147,6 +147,69 @@ Asia/Tokyo
   Zone  JST, UTC+09:00
 ```
 
+### Supported labels and abbreviations (0.1.0)
+
+Defined in `src/timebridge/labels.py`; matched case-insensitively. Tests compare every
+entry with the tz database, sampled on the 1st and 15th of each month of 2026. They
+catch a changed offset, an abbreviation appearing at an offset the table doesn't
+list, a reference zone that stops using its abbreviation, and changes at a few
+representative places (Phoenix, Brisbane, Adak). They compare offsets, not places, so
+they can't tell when a new place adopts an abbreviation at an offset already listed
+(a second, unrelated `PST` at -08:00 would pass). That needs a human eye on tz
+database release notes.
+
+**Regional labels** follow daylight saving:
+
+| Input | Zone | Name |
+|---|---|---|
+| `ET`, `Eastern`, `Eastern Time` | America/New_York | Eastern Time |
+| `CT`, `Central`, `Central Time` | America/Chicago | Central Time |
+| `MT`, `Mountain`, `Mountain Time` | America/Denver | Mountain Time |
+| `PT`, `Pacific`, `Pacific Time` | America/Los_Angeles | Pacific Time |
+| `Alaska`, `Alaska Time` | America/Anchorage | Alaska Time |
+| `Hawaii`, `Hawaii Time` | Pacific/Honolulu | Hawaii Time |
+
+**Fixed abbreviations** are one exact offset all year:
+
+| Abbreviation | Offset | Out-of-season check against |
+|---|---|---|
+| `UTC`, `GMT` | +00:00 | none |
+| `EST` / `EDT` | -05:00 / -04:00 | America/New_York (suggests `ET`) |
+| `CDT` | -05:00 | America/Chicago (suggests `CT`) |
+| `MST` / `MDT` | -07:00 / -06:00 | America/Denver (suggests `MT`) |
+| `PST` / `PDT` | -08:00 / -07:00 | America/Los_Angeles (suggests `PT`) |
+| `AKST` / `AKDT` | -09:00 / -08:00 | America/Anchorage (suggests `Alaska`) |
+| `HST` | -10:00 | none needed (no DST) |
+| `BST` | +01:00 | Europe/London |
+| `CET` / `CEST` | +01:00 / +02:00 | Europe/Berlin |
+| `JST` | +09:00 | none needed (no DST) |
+| `AEST` / `AEDT` | +10:00 / +11:00 | Australia/Sydney |
+
+When a fixed abbreviation isn't the one in use in its reference zone (`EST` in July),
+the answer still uses exactly what was typed, and a warning on stderr names the
+abbreviation in effect and the input that follows it (`ET`). The warning names the
+reference zone's representative place ("New York is on EDT"), not the whole region,
+because some places keep the abbreviation all year (Phoenix stays on MST while Denver
+is on MDT; Brisbane stays on AEST while Sydney is on AEDT).
+
+**US meaning with a note.** The tz database also uses `PST` for Philippine Standard Time
+(+08:00, Asia/Manila) and `CDT` for Cuba Daylight Time (-04:00, America/Havana). These
+resolve to the US meaning, and every answer prints a note naming the other meaning.
+
+**Ambiguous: never resolved.** The input fails (exit 2) and lists the meanings:
+
+| Abbreviation | Meanings |
+|---|---|
+| `CST` | Central Standard Time, US (-06:00); China Standard Time (+08:00); Taipei Standard Time (+08:00); Cuba Standard Time (-05:00) |
+| `IST` | India Standard Time (+05:30); Israel Standard Time (+02:00); Irish Standard Time (+01:00) |
+
+`BST` is not ambiguous in the tz database (it uses `+06` for Bangladesh, not BST).
+
+### Output streams
+
+The answer goes to stdout; warnings, notes and errors go to stderr, so the answer can be
+piped or copied without them.
+
 ### Exit codes
 
 `0` success; `1` a problem on this computer (e.g. its time zone can't be detected);
@@ -212,7 +275,7 @@ Each stage is implemented, tested, reviewed, fixed and committed before the next
 | Stage | Scope | Status |
 |---|---|---|
 | 1 | Package skeleton (`pyproject.toml`, MIT license, `src/` layout), core/CLI split, resolver for IANA identifiers + this computer's zone, `now`, `--help`, `--version`, tests | done |
-| 2 | Curated label/abbreviation table: US regions (`ET`, `CT`, `MT`, `PT`, `AKT`, `HT`, `Eastern`, ...), `UTC`/`GMT`, and `BST`, `CET`/`CEST`, `JST`, `AEST`/`AEDT`; ambiguity errors (`CST`, `IST`); out-of-season warnings; `now` accepts all of it | |
+| 2 | Curated label/abbreviation table (see "Supported labels and abbreviations"); ambiguity errors (`CST`, `IST`); out-of-season warnings; other-meaning notes (`PST`, `CDT`); `now` accepts all of it; table checked against the tz database by tests | done, in review |
 | 3 | `zone` command (next DST transition only if it stays simple) | |
 | 4 | GitHub Actions on macOS/Windows/Linux (install + CLI run + tests), tab-completion instructions, README install steps, first-run test, public-safety audit, release | |
 
@@ -226,7 +289,7 @@ Each stage is implemented, tested, reviewed, fixed and committed before the next
    abbreviations, documented in a table. Ambiguous abbreviations (`CST`, `IST`) explain
    the meanings and list supported inputs, exit code 2. A specific abbreviation used out
    of season is answered literally, with a warning and the DST-aware alternative.
-4. `--help` and `--version` work. Every expected error is one line on stderr, no
+4. `-h`/`--help` and `--version` work. Every expected error is a short message on stderr, no
    traceback.
 5. Tab completion is optional and documented (`--install-completion`).
 6. CI on macOS, Windows and Linux installs the package, runs the `timebridge` command,

@@ -40,6 +40,53 @@ def test_time_in_zone(zone, at, clock, abbreviation, offset):
     assert format_offset(info.utc_offset) == offset
 
 
+@pytest.mark.parametrize(
+    "text, at, in_effect, alternative",
+    [
+        ("EST", utc(2026, 7, 1, 12), ("EDT", timedelta(hours=-4)), "ET"),
+        ("PST", utc(2026, 10, 29, 12), ("PDT", timedelta(hours=-7)), "PT"),
+        ("PDT", utc(2026, 11, 2, 12), ("PST", timedelta(hours=-8)), "PT"),
+        ("BST", utc(2026, 1, 15, 12), ("GMT", timedelta(0)), "Europe/London"),
+        ("CET", utc(2026, 7, 1, 12), ("CEST", timedelta(hours=2)), "Europe/Berlin"),
+        ("AEDT", utc(2026, 7, 1, 12), ("AEST", timedelta(hours=10)), "Australia/Sydney"),
+    ],
+)
+def test_out_of_season_abbreviation_is_answered_literally_with_a_note(
+    text, at, in_effect, alternative
+):
+    info = time_in(resolve(text), at)
+    assert info.abbreviation == text  # never silently switched
+    assert (info.season.abbreviation_in_effect, info.season.offset_in_effect) == in_effect
+    assert info.season.alternative == alternative
+
+
+@pytest.mark.parametrize(
+    "text, at",
+    [
+        ("EST", utc(2026, 1, 15, 12)),
+        ("PDT", utc(2026, 10, 29, 12)),
+        ("JST", utc(2026, 7, 1, 12)),  # no DST: never out of season
+        ("HST", utc(2026, 7, 1, 12)),
+        ("GMT", utc(2026, 7, 1, 12)),  # no region attached
+        ("UTC", utc(2026, 7, 1, 12)),
+    ],
+)
+def test_in_season_abbreviation_has_no_note(text, at):
+    assert time_in(resolve(text), at).season is None
+
+
+def test_label_and_iana_input_have_no_season_note():
+    at = utc(2026, 7, 1, 12)
+    assert time_in(resolve("ET"), at).season is None
+    assert time_in(resolve("America/New_York"), at).season is None
+
+
+def test_fixed_abbreviation_keeps_its_offset_all_year():
+    info = time_in(resolve("EST"), utc(2026, 7, 1, 12))
+    assert format_clock(info.moment) == "7:00 AM (07:00)"
+    assert format_offset(info.utc_offset) == "UTC-05:00"
+
+
 def test_week_when_new_york_is_four_hours_behind_london():
     # 2026-10-26: Europe has left summer time, the US hasn't yet.
     at = utc(2026, 10, 26, 16, 0)

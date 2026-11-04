@@ -8,7 +8,7 @@ import typer
 
 from timebridge import __version__
 from timebridge.clock import ZoneTime, format_clock, format_date, format_offset, time_in
-from timebridge.errors import LocalZoneError, TimeBridgeError
+from timebridge.errors import AmbiguousZoneError, LocalZoneError, TimeBridgeError
 from timebridge.resolver import local_zone, resolve
 
 # Exit codes: 0 success, 1 something on this computer went wrong,
@@ -50,7 +50,10 @@ def now(
     zone: Annotated[
         str | None,
         typer.Argument(
-            help="An IANA time zone, e.g. America/Chicago. Default: this computer's zone.",
+            help=(
+                "A time zone: an IANA identifier (America/Chicago), a regional label "
+                "(PT, Eastern) or an abbreviation (EST, JST). Default: this computer's zone."
+            ),
             show_default=False,
         ),
     ] = None,
@@ -60,6 +63,8 @@ def now(
         resolved = local_zone() if zone is None else resolve(zone)
     except LocalZoneError as exc:
         _fail(exc, EXIT_ENVIRONMENT)
+    except AmbiguousZoneError as exc:
+        _fail_ambiguous(exc)
     except TimeBridgeError as exc:
         _fail(exc, EXIT_BAD_INPUT)
     _print_zone_time(time_in(resolved))
@@ -67,7 +72,9 @@ def now(
 
 def _print_zone_time(info: ZoneTime) -> None:
     header = info.zone.name
-    if info.zone.source == "local":
+    if info.zone.description:
+        header += f" ({info.zone.description})"
+    elif info.zone.source == "local":
         header += " (this computer)"
     zone_line = format_offset(info.utc_offset)
     if info.abbreviation:
@@ -76,6 +83,45 @@ def _print_zone_time(info: ZoneTime) -> None:
     typer.echo(f"  Time  {format_clock(info.moment)}")
     typer.echo(f"  Date  {format_date(info.moment)}")
     typer.echo(f"  Zone  {zone_line}")
+    _print_notes(info)
+
+
+def _print_notes(info: ZoneTime) -> None:
+    """Warnings and notes go to stderr, so the answer on stdout stays clean."""
+    if info.season:
+        season = info.season
+        in_effect = format_offset(season.offset_in_effect)
+        if season.abbreviation_in_effect:
+            in_effect = f"{season.abbreviation_in_effect} ({in_effect})"
+        typer.echo(
+            f"Warning: {season.region_name} is on {in_effect} right now, not "
+            f"{info.zone.name}. Showing {info.zone.name} "
+            f"({format_offset(info.utc_offset)}) as you typed it. "
+            f"For the time in effect there, use {season.alternative}.",
+            err=True,
+        )
+    if info.zone.fixed:
+        for meaning in info.zone.fixed.also_means:
+            typer.echo(
+                f"Note: {info.zone.name} also means {meaning.description} "
+                f"({format_offset(meaning.offset)}); for that, use {_or(meaning.use)}.",
+                err=True,
+            )
+
+
+def _fail_ambiguous(exc: AmbiguousZoneError) -> NoReturn:
+    rows = [
+        (m.description, format_offset(m.offset), "use " + _or(m.use)) for m in exc.meanings
+    ]
+    width = max(len(description) for description, _, _ in rows)
+    typer.echo(f"Error: {exc} It can mean:", err=True)
+    for description, offset, use in rows:
+        typer.echo(f"  {description:<{width}}  {offset}  {use}", err=True)
+    raise typer.Exit(EXIT_BAD_INPUT)
+
+
+def _or(items: tuple[str, ...]) -> str:
+    return " or ".join(items)
 
 
 def _fail(exc: Exception, code: int) -> NoReturn:

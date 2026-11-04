@@ -1,8 +1,11 @@
 import pytest
 from typer.testing import CliRunner
 
-from timebridge import __version__, resolver
+from datetime import UTC, datetime
+
+from timebridge import __version__, cli, resolver
 from timebridge.cli import app
+from timebridge.clock import time_in
 
 runner = CliRunner()
 
@@ -30,7 +33,7 @@ def test_help_flags(flag):
 def test_now_help(flag):
     result = runner.invoke(app, ["now", flag])
     assert result.exit_code == 0
-    assert "IANA time zone" in result.stdout
+    assert "IANA identifier" in result.stdout
 
 
 def test_now_with_zone():
@@ -69,3 +72,88 @@ def test_now_local_zone_failure_is_environment_error(monkeypatch):
     assert result.exit_code == 1
     assert "Couldn't determine this computer's time zone" in result.stderr
     assert "Traceback" not in result.output
+
+
+def freeze(monkeypatch, at):
+    monkeypatch.setattr(cli, "time_in", lambda zone: time_in(zone, at))
+
+
+def test_now_regional_label(monkeypatch):
+    freeze(monkeypatch, datetime(2026, 7, 1, 19, 0, tzinfo=UTC))
+    result = runner.invoke(app, ["now", "PT"])
+    assert result.exit_code == 0
+    assert result.stdout.splitlines() == [
+        "America/Los_Angeles (Pacific Time)",
+        "  Time  12:00 PM (12:00)",
+        "  Date  Wednesday, July 1, 2026",
+        "  Zone  PDT, UTC-07:00",
+    ]
+    assert result.stderr == ""
+
+
+def test_now_out_of_season_abbreviation_warns_on_stderr(monkeypatch):
+    freeze(monkeypatch, datetime(2026, 7, 1, 17, 0, tzinfo=UTC))
+    result = runner.invoke(app, ["now", "EST"])
+    assert result.exit_code == 0
+    assert result.stdout.splitlines()[0] == "EST (Eastern Standard Time)"
+    assert result.stdout.splitlines()[3] == "  Zone  EST, UTC-05:00"
+    assert result.stderr.strip() == (
+        "Warning: New York is on EDT (UTC-04:00) right now, not EST. "
+        "Showing EST (UTC-05:00) as you typed it. For the time in effect there, use ET."
+    )
+
+
+@pytest.mark.parametrize(
+    "text, at, zone_line, warning",
+    [
+        # Phoenix is still on MST in July, so the warning must not say "Mountain Time".
+        (
+            "MST",
+            datetime(2026, 7, 1, 17, 0, tzinfo=UTC),
+            "  Zone  MST, UTC-07:00",
+            "Warning: Denver is on MDT (UTC-06:00) right now, not MST. "
+            "Showing MST (UTC-07:00) as you typed it. For the time in effect there, use MT.",
+        ),
+        # Brisbane is still on AEST in January, so the warning names Sydney.
+        (
+            "AEST",
+            datetime(2026, 1, 15, 2, 0, tzinfo=UTC),
+            "  Zone  AEST, UTC+10:00",
+            "Warning: Sydney is on AEDT (UTC+11:00) right now, not AEST. "
+            "Showing AEST (UTC+10:00) as you typed it. "
+            "For the time in effect there, use Australia/Sydney.",
+        ),
+    ],
+)
+def test_out_of_season_warning_names_the_place_not_the_region(
+    monkeypatch, text, at, zone_line, warning
+):
+    freeze(monkeypatch, at)
+    result = runner.invoke(app, ["now", text])
+    assert result.exit_code == 0
+    assert result.stdout.splitlines()[3] == zone_line  # answered as typed
+    assert result.stderr.strip() == warning
+
+
+def test_now_pst_notes_the_other_meaning(monkeypatch):
+    freeze(monkeypatch, datetime(2026, 1, 15, 20, 0, tzinfo=UTC))
+    result = runner.invoke(app, ["now", "PST"])
+    assert result.exit_code == 0
+    assert result.stdout.splitlines()[0] == "PST (Pacific Standard Time, US)"
+    assert result.stderr.strip() == (
+        "Note: PST also means Philippine Standard Time (UTC+08:00); "
+        "for that, use Asia/Manila."
+    )
+
+
+def test_now_ambiguous_abbreviation_lists_choices():
+    result = runner.invoke(app, ["now", "CST"])
+    assert result.exit_code == 2
+    assert result.stdout == ""
+    assert result.stderr.splitlines() == [
+        "Error: 'CST' is ambiguous. It can mean:",
+        "  Central Standard Time, US  UTC-06:00  use CT or America/Chicago",
+        "  China Standard Time        UTC+08:00  use Asia/Shanghai",
+        "  Taipei Standard Time       UTC+08:00  use Asia/Taipei",
+        "  Cuba Standard Time         UTC-05:00  use America/Havana",
+    ]
