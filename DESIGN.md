@@ -300,8 +300,8 @@ Each stage is implemented, tested, reviewed, fixed and committed before the next
 |---|---|---|
 | 1 | Package skeleton (`pyproject.toml`, MIT license, `src/` layout), core/CLI split, resolver for IANA identifiers + this computer's zone, `now`, `--help`, `--version`, tests | done |
 | 2 | Curated label/abbreviation table (see "Supported labels and abbreviations"); ambiguity errors (`CST`, `IST`); out-of-season warnings; other-meaning notes (`PST`, `CDT`); `now` accepts all of it; table checked against the tz database by tests | done |
-| 3 | `zone` command, including the next clock change | done, in review |
-| 4 | GitHub Actions on macOS/Windows/Linux (install + CLI run + tests), tab-completion instructions, README install steps, first-run test, public-safety audit, release | |
+| 3 | `zone` command, including the next clock change | done |
+| 4 | GitHub Actions on macOS/Windows/Linux (install + CLI run + tests), tab-completion instructions, README install steps, first-run test, public-safety audit, release | done except first-run test and publication |
 
 ### 0.1.0 acceptance criteria
 
