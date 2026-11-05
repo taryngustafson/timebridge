@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 from timebridge import __version__, cli, resolver
 from timebridge.cli import app
 from timebridge.clock import time_in
+from timebridge.zones import describe
 
 runner = CliRunner()
 
@@ -157,3 +158,98 @@ def test_now_ambiguous_abbreviation_lists_choices():
         "  Taipei Standard Time       UTC+08:00  use Asia/Taipei",
         "  Cuba Standard Time         UTC-05:00  use America/Havana",
     ]
+
+
+def freeze_zone(monkeypatch, at):
+    monkeypatch.setattr(cli, "describe", lambda zone: describe(zone, at))
+
+
+def test_help_lists_zone():
+    assert "zone" in runner.invoke(app, ["--help"]).stdout
+
+
+def test_zone_regional_label(monkeypatch):
+    freeze_zone(monkeypatch, datetime(2026, 11, 4, 15, 0, tzinfo=UTC))
+    result = runner.invoke(app, ["zone", "CT"])
+    assert result.exit_code == 0
+    assert result.stdout.splitlines() == [
+        "America/Chicago (Central Time)",
+        "  Label     CT",
+        "  Now       CST, UTC-06:00",
+        "  Daylight  not in effect",
+        "  Next      CDT, UTC-05:00, from Sunday, March 14, 2027",
+        "            2:00 AM (02:00) becomes 3:00 AM (03:00)",
+    ]
+    assert result.stderr == ""
+
+
+def test_zone_fall_back(monkeypatch):
+    freeze_zone(monkeypatch, datetime(2026, 7, 1, 12, 0, tzinfo=UTC))
+    result = runner.invoke(app, ["zone", "America/Chicago"])
+    assert result.stdout.splitlines()[3:] == [
+        "  Daylight  in effect",
+        "  Next      CST, UTC-06:00, from Sunday, November 1, 2026",
+        "            2:00 AM (02:00) becomes 1:00 AM (01:00)",
+    ]
+
+
+def test_zone_without_daylight_saving_or_abbreviation(monkeypatch):
+    freeze_zone(monkeypatch, datetime(2026, 7, 1, 12, 0, tzinfo=UTC))
+    result = runner.invoke(app, ["zone", "Asia/Dubai"])
+    assert result.exit_code == 0
+    assert result.stdout.splitlines() == [
+        "Asia/Dubai",
+        "  Now       UTC+04:00",
+        "  Daylight  not observed",
+        "  Next      none in the next year",
+    ]
+
+
+def test_zone_fixed_abbreviation_out_of_season(monkeypatch):
+    freeze_zone(monkeypatch, datetime(2026, 7, 1, 12, 0, tzinfo=UTC))
+    result = runner.invoke(app, ["zone", "EST"])
+    assert result.exit_code == 0
+    assert result.stdout.splitlines() == [
+        "EST (Eastern Standard Time)",
+        "  Now       EST, UTC-05:00",
+        "  Daylight  not observed",
+        "  Next      none: EST is a fixed offset. For the clock in New York, use ET.",
+    ]
+    assert result.stderr.startswith("Warning: New York is on EDT (UTC-04:00) right now, not EST.")
+
+
+def test_zone_fixed_abbreviation_without_region(monkeypatch):
+    freeze_zone(monkeypatch, datetime(2026, 7, 1, 12, 0, tzinfo=UTC))
+    result = runner.invoke(app, ["zone", "UTC"])
+    assert result.stdout.splitlines()[-1] == "  Next      none: UTC is a fixed offset."
+
+
+def test_zone_defaults_to_this_computer(monkeypatch):
+    monkeypatch.setattr(resolver.tzlocal, "get_localzone_name", lambda: "America/Denver")
+    result = runner.invoke(app, ["zone"])
+    assert result.exit_code == 0
+    assert result.stdout.splitlines()[:2] == [
+        "America/Denver (Mountain Time, this computer)",
+        "  Label     MT",
+    ]
+
+
+@pytest.mark.parametrize(
+    "args, code, message",
+    [
+        (["zone", "CST"], 2, "Error: 'CST' is ambiguous. It can mean:"),
+        (["zone", "Tokyo"], 2, "Error: Unknown time zone 'Tokyo'. Did you mean Asia/Tokyo?"),
+    ],
+)
+def test_zone_errors(args, code, message):
+    result = runner.invoke(app, args)
+    assert result.exit_code == code
+    assert result.stdout == ""
+    assert result.stderr.splitlines()[0] == message
+
+
+def test_zone_local_zone_failure_is_environment_error(monkeypatch):
+    monkeypatch.setattr(resolver.tzlocal, "get_localzone_name", lambda: None)
+    result = runner.invoke(app, ["zone"])
+    assert result.exit_code == 1
+    assert "Couldn't determine this computer's time zone" in result.stderr

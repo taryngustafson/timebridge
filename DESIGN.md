@@ -132,10 +132,34 @@ of the given day; printed as "midnight (start of Tue)"). `12am` = midnight, `12p
   offset. `timebridge now` with no argument uses this computer's zone.
 - `zone` is about the zone: IANA identifier, friendly regional name where a reliable one
   exists (`Pacific`), regional label (`PT`), current abbreviation, UTC offset, and
-  whether daylight saving is in effect. The **next DST transition** is wanted but is
-  deferred if it adds substantial complexity to 0.1.0.
+  whether daylight saving is in effect. The **next clock change** is included (it
+  turned out simple; approved 2026-11-04).
 - Many zones have no letter abbreviation (the database writes Dubai as `+04`); show the
   offset instead of inventing letters.
+- **Daylight saving is judged by offsets**: in effect when the clock is ahead of its
+  lowest offset in the coming year; "not observed" when the offset doesn't change in the
+  coming year. The tz database's own daylight-saving flag isn't used, because it calls
+  Irish winter the shifted season (Irish law makes summer time, IST, the standard).
+  Side effect: Morocco reads "in effect" outside Ramadan, when it is on +01.
+- The next clock change is found by stepping a day at a time for a year, then narrowing
+  to the second.
+
+Current `zone` output (stage 3):
+
+```
+$ timebridge zone CT
+America/Chicago (Central Time)
+  Label     CT
+  Now       CST, UTC-06:00
+  Daylight  not in effect
+  Next      CDT, UTC-05:00, from Sunday, March 14, 2027
+            2:00 AM (02:00) becomes 3:00 AM (03:00)
+```
+
+The friendly name and label come only from the curated table (an IANA id like
+`America/Chicago` gets them too; `Asia/Tokyo` gets none). A fixed abbreviation (`EST`)
+reports "Daylight not observed" and "Next none: EST is a fixed offset", plus the input
+for the real clock there (`ET`). With no argument, `zone` uses this computer's zone.
 
 Current `now` output (stage 1):
 
@@ -275,8 +299,8 @@ Each stage is implemented, tested, reviewed, fixed and committed before the next
 | Stage | Scope | Status |
 |---|---|---|
 | 1 | Package skeleton (`pyproject.toml`, MIT license, `src/` layout), core/CLI split, resolver for IANA identifiers + this computer's zone, `now`, `--help`, `--version`, tests | done |
-| 2 | Curated label/abbreviation table (see "Supported labels and abbreviations"); ambiguity errors (`CST`, `IST`); out-of-season warnings; other-meaning notes (`PST`, `CDT`); `now` accepts all of it; table checked against the tz database by tests | done, in review |
-| 3 | `zone` command (next DST transition only if it stays simple) | |
+| 2 | Curated label/abbreviation table (see "Supported labels and abbreviations"); ambiguity errors (`CST`, `IST`); out-of-season warnings; other-meaning notes (`PST`, `CDT`); `now` accepts all of it; table checked against the tz database by tests | done |
+| 3 | `zone` command, including the next clock change | done, in review |
 | 4 | GitHub Actions on macOS/Windows/Linux (install + CLI run + tests), tab-completion instructions, README install steps, first-run test, public-safety audit, release | |
 
 ### 0.1.0 acceptance criteria

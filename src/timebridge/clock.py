@@ -46,7 +46,7 @@ def time_in(zone: ResolvedZone, at: datetime | None = None) -> ZoneTime:
     return ZoneTime(
         zone=zone,
         moment=moment,
-        abbreviation=_letter_abbreviation(moment.tzname()),
+        abbreviation=letter_abbreviation(moment.tzname()),
         utc_offset=moment.utcoffset() or timedelta(0),
         season=_season_note(zone, at),
     )
@@ -61,13 +61,13 @@ def _season_note(zone: ResolvedZone, at: datetime) -> SeasonNote | None:
         return None
     return SeasonNote(
         region_name=fixed.region_name or fixed.region,
-        abbreviation_in_effect=_letter_abbreviation(there.tzname()),
+        abbreviation_in_effect=letter_abbreviation(there.tzname()),
         offset_in_effect=there.utcoffset() or timedelta(0),
         alternative=fixed.alternative,
     )
 
 
-def _letter_abbreviation(name: str | None) -> str | None:
+def letter_abbreviation(name: str | None) -> str | None:
     # Where no abbreviation is in common use, the zone database writes the offset
     # instead ("+04" for Dubai). Report that as "no abbreviation" rather than
     # passing digits off as one.
